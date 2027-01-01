@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Horror RL</title>
+<meta name="description" content="A first-person horror game in the browser. The monster hunts by sound, and a trained AI brain decides where it goes.">
+<meta name="theme-color" content="#070302">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23070302'/%3E%3Cg stroke='%23ff6a1f' stroke-width='3' fill='none'%3E%3Cpath d='M14 8Q5 10 6 16M14 15Q6 16 7 22M18 8Q27 10 26 16M18 15Q26 16 25 22'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Six+Caps&family=VT323&display=swap">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="game.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"}}</script>
+</head>
+<body class="loading">
+<canvas id="view" aria-label="Game view"></canvas>
+
+<section id="load">
+  <canvas id="dark" aria-hidden="true"></canvas>
+  <div class="tape">
+    <p id="stage" role="status">Opening the tape</p>
+    <p class="far"><span id="lead">Something is</span><strong id="metres">99 m</strong><span id="trail">away</span></p>
+    <button id="begin" hidden>Press play</button>
+    <p class="warn">Contains blood, flashing images and sudden loud sounds. Best with headphones.</p>
+  </div>
+</section>
+
+<main id="menu" class="screen" hidden>
+  <div id="home" class="page">
+    <h1>Horror RL</h1>
+    <p class="lede">It can't see you. It can hear you. Last until 6 AM.</p>
+    <nav>
+      <button data-do="play" class="big">Play</button>
+      <button data-cycle="level">Difficulty<b></b></button>
+      <button data-cycle="brain">Its brain<b></b></button>
+      <button data-page="how">How to survive</button>
+      <button data-do="ending" id="again6" hidden>Watch the ending</button>
+      <button data-page="settings">Settings</button>
+    </nav>
+    <p id="about" role="status"></p>
+    <footer>Made by Vaibhav<span id="best"></span></footer>
+  </div>
+  <div id="how" class="page" hidden>
+    <h2>How to survive</h2>
+    <ul>
+      <li><b>It hunts by sound.</b> Running carries twice as far as walking. Sneaking and standing still make no noise.</li>
+      <li><b>Watch for the fire.</b> Its ribs glow brighter when it has heard you, and you can see that through fog.</li>
+      <li><b>Break away, then go quiet.</b> You never get tired, but it gets faster the longer it hears you. Lose it and it searches where it last heard you.</li>
+      <li><b>Climb in through a window.</b> Jump at one to get inside a ruin. Stay silent in there: if it hears you, it leaps the wall.</li>
+      <li><b>Don't hide in one spot.</b> The longer you stay silent, the closer it wanders. Very close, it feels you breathe.</li>
+      <li><b>Read the map.</b> You're the white arrow and it's the red one. The dashed ring is how far your noise carries, and the yellow ring is the last sound it heard.</li>
+    </ul>
+    <table class="keys">
+      <tr><th>Move<td class="k">W A S D<td class="t">Left thumb
+      <tr><th>Look<td class="k">Mouse<td class="t">Right thumb
+      <tr><th>Run<td class="k">Shift<td class="t">Push the stick all the way
+      <tr><th>Jump<td class="k">Space<td class="t">Jump button
+      <tr><th>Sneak<td class="k">C<td class="t">Sneak button
+      <tr><th>Map<td class="k">M<td class="t">Map button
+      <tr><th>Torch<td class="k">F<td class="t">Torch button
+      <tr><th>Pause<td class="k">Esc<td class="t">Pause button
+    </table>
+    <button data-page="home">Back</button>
+  </div>
+  <div id="settings" class="page" hidden>
+    <h2>Settings</h2>
+    <label>Volume<input type="range" id="volume" min="0" max="1" step=".05"></label>
+    <label>Look speed<input type="range" id="look" min=".3" max="2.5" step=".1"></label>
+    <nav>
+      <button data-cycle="calm">Flashes and shake<b></b></button>
+      <button data-cycle="blur">Motion blur<b></b></button>
+      <button data-cycle="gore">Blood<b></b></button>
+      <button data-cycle="quality">Graphics<b></b></button>
+      <button data-page="home" class="back">Back</button>
+    </nav>
+    <p class="note">Changing graphics reloads the tape.</p>
+  </div>
+</main>
+
+<div id="hud" hidden>
+  <p class="rec"><i></i>REC <time id="clock">AM 12:00:00</time></p>
+  <p class="mode" id="mode"></p>
+  <canvas id="radar" width="260" height="260" aria-label="Tracker"></canvas>
+  <p id="dist"></p>
+  <div id="map" hidden><canvas id="field" width="900" height="900" aria-label="Map of the field"></canvas><p><i class="you"></i>You <i class="it"></i>It <i class="snd"></i>Last sound it heard</p></div>
+  <div class="mic" aria-label="How loud you are"><span>MIC</span><i></i><i></i><i></i><i></i><i></i><i></i><em id="stance"></em></div>
+  <p id="caption" role="status"></p>
+  <div id="touch">
+    <div id="padL"><div id="ring"><i id="knob"></i></div></div><div id="padR"></div>
+    <button id="tJump">Jump</button><button id="tSneak">Sneak</button><button id="tLight">Torch</button><button id="tMap">Map</button><button id="tPause">Pause</button>
+  </div>
+</div>
+
+<section id="reel" hidden>
+  <div id="card"><span></span><b></b></div>
+  <p id="sub" role="status"></p>
+  <div id="osd" hidden><p class="play">PLAY <i></i></p><p class="count">0:14:22</p><p class="date">NOV 3 1998<br>PM 4:12</p><p class="team">HARROW SEARCH TEAM 3</p><p class="zoom" hidden>W<i></i>T</p><p class="end">STOP <i></i></p><svg class="crack" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" hidden><path/></svg></div>
+</section>
+
+<p id="skip" hidden></p>
+
+<section id="pause" class="screen" hidden><div class="page">
+  <h2>Paused</h2>
+  <nav><button data-do="resume" class="big">Keep going</button><button data-do="again">Start over</button><button data-do="quit">Main menu</button></nav>
+</div></section>
+
+<section id="end" class="screen" hidden><div class="page">
+  <h2 id="endTitle">Signal lost</h2><p class="lede" id="endText"></p>
+  <nav><button data-do="again" class="big">Try again</button><button data-do="quit">Main menu</button></nav>
+  <footer>Made by Vaibhav</footer>
+</div></section>
+<script type="module" src="js/boot.js"></script>
+</body>
+</html>
