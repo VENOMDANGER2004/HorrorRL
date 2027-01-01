@@ -6,6 +6,10 @@ import numpy as np
 # Force PyTorch to use CPU for lightning-fast inference
 device = torch.device("cpu")
 
+# Squashes the raw state (grid coordinates 0-9, intensity 0-1) into 0-1 before the
+# first layer. Every brain file saved by train.py expects this.
+STATE_SCALE = torch.tensor([1 / 9, 1 / 9, 1 / 9, 1 / 9, 1.0])
+
 
 # ==========================================
 # 1. DQN (Deep Q-Network)
@@ -20,6 +24,7 @@ class GhostDQN(nn.Module):
         self.fc3 = nn.Linear(hidden_size, output_size)
 
     def forward(self, x):
+        x = x * STATE_SCALE
         x = F.relu(self.fc1(x))
         x = F.relu(self.fc2(x))
         return self.fc3(x)  # Outputs Q-Values for Up, Down, Left, Right
@@ -45,7 +50,7 @@ class GhostPPO(nn.Module):
         self.critic = nn.Linear(hidden_size, 1)
 
     def forward(self, x):
-        features = self.base(x)
+        features = self.base(x * STATE_SCALE)
         action_probs = F.softmax(self.actor(features), dim=-1)
         state_value = self.critic(features)
         return action_probs, state_value
@@ -64,9 +69,10 @@ class GhostQLearning:
 
     def _discretize_state(self, state):
         # State: [GhostX, GhostY, NoiseX, NoiseY, NoiseIntensity]
-        # We must round the noise intensity so the table doesn't grow infinitely
-        gx, gy, nx, ny, intensity = state
-        return (int(gx), int(gy), int(nx), int(ny), round(intensity, 1))
+        # Loudness changes how urgent the hunt is, not which way to walk, so it is left out
+        # of the key. Keeping it made every loudness level a separate, untrained table.
+        gx, gy, nx, ny, _intensity = state
+        return (int(gx), int(gy), int(nx), int(ny))
 
     def predict(self, state):
         state_key = self._discretize_state(state)
@@ -74,7 +80,7 @@ class GhostQLearning:
             self.q_table[state_key] = np.zeros(self.actions)
         return np.argmax(self.q_table[state_key])
 
-    def update(self, state, action, reward, next_state):
+    def update(self, state, action, reward, next_state, done=False):
         state_key = self._discretize_state(state)
         next_key = self._discretize_state(next_state)
 
@@ -84,9 +90,16 @@ class GhostQLearning:
             self.q_table[next_key] = np.zeros(self.actions)
 
         # Bellman Equation Update for Tabular Q-Learning
-        best_next_q = np.max(self.q_table[next_key])
+        best_next_q = 0.0 if done else np.max(self.q_table[next_key])
         self.q_table[state_key][action] += self.alpha * (
                     reward + self.gamma * best_next_q - self.q_table[state_key][action])
+
+
+    def save(self, path):
+        np.save(path, self.q_table, allow_pickle=True)
+
+    def load(self, path):
+        self.q_table = np.load(path, allow_pickle=True).item()
 
 
 # ==========================================
@@ -111,22 +124,23 @@ class GhostMDP:
         V = np.zeros((self.grid_size, self.grid_size))
         V[nx, ny] = 100 * intensity  # Reward scales with how loud the noise was
 
-        # Run Bellman sweeps to find optimal path around walls
-        for _ in range(15):
+        # Run Bellman sweeps until the values stop changing. A fixed 15 sweeps could not
+        # reach across the map, so a far-away ghost saw only zeros and jittered in place.
+        for _ in range(self.grid_size * self.grid_size):
             new_V = np.copy(V)
             for x in range(self.grid_size):
                 for y in range(self.grid_size):
                     if (x, y) == (nx, ny) or (x, y) in self.walls:
                         continue
-                    vals = []
+                    vals = [0.0]
                     for dx, dy in [(0, -1), (0, 1), (-1, 0), (1, 0)]:  # Up, Down, Left, Right
                         adj_x, adj_y = x + dx, y + dy
                         if 0 <= adj_x < self.grid_size and 0 <= adj_y < self.grid_size and (adj_x,
                                                                                             adj_y) not in self.walls:
                             vals.append(V[adj_x, adj_y])
-                        else:
-                            vals.append(0)
                     new_V[x, y] = max(vals) * self.gamma
+            if np.array_equal(new_V, V):
+                break
             V = new_V
 
         # Pick best adjacent tile

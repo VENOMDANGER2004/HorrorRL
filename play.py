@@ -26,7 +26,7 @@ if platform.system() == "Windows":
 # ==========================================
 # 🎛️ CONFIGURATION PANEL
 # ==========================================
-ACTIVE_MODEL = "MDP"
+ACTIVE_MODEL = "MDP"  # MDP, Q_LEARNING, DQN or PPO
 DIFFICULTY = "NORMAL"
 
 # Ensure this EXACTLY matches the texture image file you placed in the folder!
@@ -68,6 +68,13 @@ for wall in grid_env.walls:
     Entity(model='cube', position=Vec3(wall[0] * TILE_SCALE, 1.5, wall[1] * TILE_SCALE),
            scale=(TILE_SCALE, 3.5, TILE_SCALE), color=color.hex('#333333'), texture='brick', collider='box')
 
+# Outer walls. Without them the player could walk off the grid, where the ghost can never follow.
+EDGE, SPAN = 9 * TILE_SCALE, 11 * TILE_SCALE
+for x, z, sx, sz in [(EDGE / 2, -TILE_SCALE, SPAN, 1), (EDGE / 2, EDGE + TILE_SCALE, SPAN, 1),
+                     (-TILE_SCALE, EDGE / 2, 1, SPAN), (EDGE + TILE_SCALE, EDGE / 2, 1, SPAN)]:
+    Entity(model='cube', position=Vec3(x, 2, z), scale=(sx, 5, sz), color=color.hex('#2a2a2a'), texture='brick',
+           texture_scale=(SPAN / 3, 1.5), collider='box')
+
 player = FirstPersonController(position=Vec3(9 * TILE_SCALE, 2, 9 * TILE_SCALE), speed=6)
 camera.fov = 90
 
@@ -93,7 +100,7 @@ static_audio = Audio('static.ogg', loop=True, autoplay=True, volume=1.0, pitch=1
 # ==========================================
 rec_dot = Entity(parent=camera.ui, model='circle', color=color.red, scale=(0.02, 0.02), position=(-0.84, 0.45))
 rec_text = Text(text="REC", position=(-0.81, 0.45), scale=2, color=color.red)
-time_text = Text(text="PM 09:10:13", position=(0.6, 0.45), scale=1.5, color=color.white)
+time_text = Text(text="AM 12:00:00", position=(0.6, 0.45), scale=1.5, color=color.white)
 
 minimap_bg = Entity(parent=camera.ui, model='quad', color=color.black66, scale=(0.25, 0.25), position=(-0.7, 0.2))
 minimap_dots = {}
@@ -103,7 +110,7 @@ for x in range(10):
         pos_x = -0.7 + (x - 4.5) * 0.022
         pos_y = 0.2 + (y - 4.5) * 0.022
         if (x, y) in grid_env.walls:
-            Entity(parent=camera.ui, model='quad', color=color.rgba(255, 255, 255, 50), scale=(0.02, 0.02),
+            Entity(parent=camera.ui, model='quad', color=color.rgba32(255, 255, 255, 50), scale=(0.02, 0.02),
                    position=(pos_x, pos_y))
         else:
             minimap_dots[(x, y)] = Entity(parent=camera.ui, model='quad', color=color.black, scale=(0.018, 0.018),
@@ -111,9 +118,9 @@ for x in range(10):
 
 debug_text = Text(text="", position=(-0.85, -0.35), scale=1.2, color=color.white)
 
-death_screen = Entity(parent=camera.ui, model='quad', color=color.rgba(180, 0, 0, 235), scale=(2, 2), visible=False)
+death_screen = Entity(parent=camera.ui, model='quad', color=color.rgba32(180, 0, 0, 235), scale=(2, 2), visible=False)
 death_eyes = Text(text="O_O", scale=25, position=(-0.15, 0.1), color=color.black, visible=False)
-restart_text = Text(text="SIGNAL LOST\nPRESS 'R' TO RESTART\nMade By Vaibhav and Harsh", position=(-0.25, -0.2), scale=2, color=color.white,
+restart_text = Text(text="SIGNAL LOST\nPRESS 'R' TO RESTART\nMade By Vaibhav", position=(-0.25, -0.2), scale=2, color=color.white,
                     visible=False)
 
 # ==========================================
@@ -126,13 +133,22 @@ dqn_brain, ppo_brain = None, None
 if TORCH_AVAILABLE:
     dqn_brain = GhostDQN(input_size=5, hidden_size=128, output_size=4)
     ppo_brain = GhostPPO(input_size=5, hidden_size=128, output_size=4)
-    if ACTIVE_MODEL == "DQN":
-        try:
-            dqn_brain.load_state_dict(torch.load("ghost_dqn_brain.pth")); dqn_brain.eval()
-        except:
-            pass
+    try:
+        dqn_brain.load_state_dict(torch.load("ghost_dqn_brain.pth"))
+        ppo_brain.load_state_dict(torch.load("ghost_ppo_brain.pth"))
+    except Exception as error:
+        print(f"Could not load the trained brains ({error}). Run train.py first. Using MDP.")
+        if ACTIVE_MODEL in ["DQN", "PPO"]:
+            ACTIVE_MODEL = "MDP"
 
 q_brain = GhostQLearning(actions=4)
+if ACTIVE_MODEL == "Q_LEARNING":
+    try:
+        q_brain.load("ghost_q_table.npy")
+    except FileNotFoundError:
+        print("ghost_q_table.npy is missing. Run train.py first. Using MDP.")
+        ACTIVE_MODEL = "MDP"
+
 mdp_brain = GhostMDP(grid_size=10, walls=grid_env.walls)
 
 speed_multipliers = {"EASY": 0.6, "NORMAL": 1.0, "HARD": 1.3, "NIGHTMARE": 1.7}
@@ -142,14 +158,15 @@ GHOST_SPEED = speed_multipliers[DIFFICULTY]
 # MAIN GAME LOOP
 # ==========================================
 ai_clock = 0.0
-ai_update_interval = 0.35
+ai_update_interval = 0.35 / GHOST_SPEED  # seconds per tile, so difficulty really changes how fast it hunts
 target_3d_position = Vec3(0, 0, 0)
+stride = 0.0
 flicker_clock = 0.0
 is_dead = False
 
 
 def update():
-    global ai_clock, target_3d_position, flicker_clock, is_dead
+    global ai_clock, target_3d_position, flicker_clock, is_dead, stride
 
     if is_dead:
         return
@@ -161,6 +178,7 @@ def update():
         rec_text.visible = not rec_text.visible
         flicker_clock = 0.0
 
+    moving = any(held_keys[key] for key in ('w', 'a', 's', 'd'))
     movement_mode = "walk"
     noise_val = 0.5
     player.speed = 6
@@ -174,11 +192,15 @@ def update():
         noise_val = 0.0
         player.speed = 3
 
+    if not moving:  # standing still makes no sound
+        movement_mode = "silent"
+        noise_val = 0.0
+
     grid_px = clamp(int(round(player.x / TILE_SCALE)), 0, 9)
     grid_py = clamp(int(round(player.z / TILE_SCALE)), 0, 9)
     grid_env.player_pos = [grid_px, grid_py]
 
-    if movement_mode != "sneak":
+    if noise_val > 0:
         grid_env.last_noise = {'x': grid_px, 'y': grid_py, 'intensity': noise_val}
 
     debug_text.text = f"BRAIN: {ACTIVE_MODEL} | LVL: {DIFFICULTY}\nMIC: {movement_mode.upper()}"
@@ -202,25 +224,33 @@ def update():
             state_t = torch.FloatTensor(state).unsqueeze(0)
             if ACTIVE_MODEL == "DQN":
                 with torch.no_grad(): action = torch.argmax(dqn_brain(state_t)).item()
+            elif ACTIVE_MODEL == "PPO":
+                with torch.no_grad(): action = torch.multinomial(ppo_brain(state_t)[0], 1).item()
 
         grid_env.step_ghost(action)
         target_3d_position = Vec3(grid_env.ghost_pos[0] * TILE_SCALE, 0, grid_env.ghost_pos[1] * TILE_SCALE)
         ai_clock = 0.0
 
-    # Smooth Movement & Tracking
-    ghost_wrapper.position = lerp(ghost_wrapper.position, target_3d_position, time.dt * 4.0 * GHOST_SPEED)
-    ghost_wrapper.look_at(player.position, axis='forward')
+    # Smooth movement: steady speed toward the next tile, turning into the direction of travel
+    step = target_3d_position - Vec3(ghost_wrapper.x, 0, ghost_wrapper.z)
+    travel = min(step.length(), TILE_SCALE / ai_update_interval * time.dt)
+    if step.length() > 0.01:
+        direction = step.normalized()
+        ghost_wrapper.x += direction.x * travel
+        ghost_wrapper.z += direction.z * travel
 
-    distance_to_player = (ghost_wrapper.position - player.position).length()
+    distance_to_player = (Vec3(ghost_wrapper.x, player.y, ghost_wrapper.z) - player.position).length()
+    facing = player.position - ghost_wrapper.position if distance_to_player < 8 else step
+    if abs(facing.x) + abs(facing.z) > 0.05:
+        heading = math.degrees(math.atan2(facing.x, facing.z))
+        turn = (heading - ghost_wrapper.rotation_y + 180) % 360 - 180
+        ghost_wrapper.rotation_y += turn * min(1, time.dt * 7)
 
-    # --- PROCEDURAL RUNNING ANIMATION ---
-    if distance_to_player > 3.5:
-        animate_speed = 14.0 * GHOST_SPEED
-        ghost_wrapper.y = math.sin(time.time() * animate_speed) * 0.35
-        ghost_wrapper.rotation_z = math.cos(time.time() * animate_speed) * 12.0
-    else:
-        ghost_wrapper.y = 0
-        ghost_wrapper.rotation_z = 0
+    # --- PROCEDURAL RUNNING ANIMATION --- (driven by distance covered, so it stops when the ghost stops)
+    stride += travel * 2.2
+    sway = min(1, travel / max(time.dt, 0.001) / 4)
+    ghost_wrapper.y = abs(math.sin(stride)) * 0.3 * sway
+    ghost_wrapper.rotation_z = lerp(ghost_wrapper.rotation_z, math.cos(stride) * 7 * sway, min(1, time.dt * 10))
 
     # --- DYNAMIC AUDIO SYSTEM ---
     if static_audio and static_audio.clip is not None:
