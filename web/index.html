@@ -68,8 +68,8 @@
   </div>
   <div id="settings" class="page" hidden>
     <h2>Settings</h2>
-    <label>Volume<input type="range" id="volume" min="0" max="1" step=".05"></label>
-    <label>Look speed<input type="range" id="look" min=".3" max="2.5" step=".1"></label>
+    <label>Volume<input type="range" data-opt="volume" min="0" max="1" step=".05"><output></output></label>
+    <label>Sensitivity<input type="range" data-opt="look" min=".2" max="3" step=".1"><output></output></label>
     <nav>
       <button data-cycle="calm">Flashes and shake<b></b></button>
       <button data-cycle="blur">Motion blur<b></b></button>
@@ -106,6 +106,7 @@
 <section id="pause" class="screen" hidden><div class="page">
   <h2>Paused</h2>
   <nav><button data-do="resume" class="big">Keep going</button><button data-do="again">Start over</button><button data-do="quit">Main menu</button></nav>
+  <label>Sensitivity<input type="range" data-opt="look" min=".2" max="3" step=".1"><output></output></label>
 </div></section>
 
 <section id="end" class="screen" hidden><div class="page">

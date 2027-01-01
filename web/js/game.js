@@ -108,7 +108,8 @@ function wire() {
     if (c) { const list = Object.keys(NAMES[c]), v = list[(list.indexOf(String(opt[c])) + 1) % list.length]; opt[c] = c === 'quality' ? +v : v; save(); paintMenu(c); if (c === 'quality') { clearTimeout(wire.t); wire.t = setTimeout(() => location.reload(), 1400); } }
   });
   for (const b of $$('[data-cycle=brain]')) b.addEventListener('pointerenter', () => paintMenu('brain')); $$('[data-cycle=level]')[0].addEventListener('pointerenter', () => paintMenu('level'));
-  for (const k of ['volume', 'look']) { $(k).value = opt[k]; $(k).oninput = e => { opt[k] = +e.target.value; if (k === 'volume') sound.setVolume(opt.volume); save(); }; } sound.volume = opt.volume;
+  const sliders = [...document.querySelectorAll('[data-opt]')], paintSliders = () => { for (const s of sliders) { const v = opt[s.dataset.opt]; s.value = v; s.nextElementSibling.textContent = s.dataset.opt === 'volume' ? Math.round(v * 100) + '%' : v.toFixed(1); } }; paintSliders();
+  for (const s of sliders) s.oninput = () => { opt[s.dataset.opt] = +s.value; sound.setVolume(opt.volume); save(); paintSliders(); }; sound.volume = opt.volume;
   const toggle = { KeyC: () => { player.low = !player.low; buttons(); }, KeyF: () => { player.lit = !player.lit; sound.tick(); buttons(); }, Space: jump, KeyM: () => openMap(!chart.open), Tab: () => openMap(!chart.open), KeyP: pause, Escape: pause };
   addEventListener('keydown', e => { if (e.repeat) return; keys[e.code] = true; if (mode === 'play') { toggle[e.code]?.(); if (/Arrow|Space|Tab/.test(e.code)) e.preventDefault(); } else if (mode === 'end' && e.code === 'KeyR') start(); });
   addEventListener('keyup', e => { keys[e.code] = false; }); addEventListener('blur', () => { for (const k in keys) keys[k] = false; if (!touch) pause(); });

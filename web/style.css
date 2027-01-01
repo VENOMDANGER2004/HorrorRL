@@ -38,8 +38,8 @@ footer{color:var(--dim);font-size:18px;display:flex;flex-wrap:wrap;gap:4px 22px}
 .keys{border-collapse:collapse;width:min(100%,520px);align-self:start}.keys th,.keys td{font-weight:400;text-align:left;padding:3px 18px 3px 0;color:var(--dim)}.keys th,.keys .k{white-space:nowrap}.keys tbody tr{border-top:1px solid rgba(233,217,190,.16)}
 body:not(.touch) .keys .k,.touch .keys .t{color:var(--bone)}.keys thead th{font-size:1.15em}.screen:has(#how:not([hidden])){background:rgba(7,3,2,.82)}
 #how>button{align-self:flex-start;min-height:44px;font-size:25px;padding:6px 12px;margin-left:-12px}#how>button:hover{background:var(--bone);color:var(--ink)}
-label{display:flex;align-items:center;gap:18px;font-size:25px;width:min(330px,86vw);justify-content:space-between;min-height:44px}
-input[type=range]{accent-color:var(--ember);width:170px;height:32px;touch-action:none}
+label{display:flex;align-items:center;gap:18px;font-size:25px;width:min(400px,88vw);min-height:44px}label output{width:2.2em;text-align:right;color:var(--ember)}
+input[type=range]{accent-color:var(--ember);flex:1;min-width:0;margin-left:auto;max-width:190px;height:32px;touch-action:none}
 .note{color:var(--dim);font-size:18px}
 #pause{background:rgba(7,3,2,.72)}
 #end{background:linear-gradient(90deg,rgba(40,3,0,.9),rgba(40,3,0,.45))}#end.won{background:linear-gradient(90deg,rgba(26,14,8,.8),rgba(26,14,8,.1))}
