@@ -33,9 +33,10 @@ nav .big{font-size:38px}
 #about{color:var(--dim);min-height:2.5em;max-width:27em}
 footer{color:var(--dim);font-size:18px;display:flex;flex-wrap:wrap;gap:4px 22px}
 #how,#settings{max-width:740px}
+@media (min-width:800px){#how{max-width:1240px;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(300px,1fr);column-gap:5vw;align-content:end}#how h2,#how>button{grid-column:1/3}#how ul{grid-area:2/1}.keys{grid-area:2/2}#how>button{justify-self:start}}
 #how ul{list-style:none;display:grid;gap:9px}#how li{max-width:36em;color:var(--dim)}#how li b{font-weight:400;color:var(--bone)}
-.keys{border-spacing:0;width:min(100%,430px)}.keys th{font-weight:400;text-align:left;color:var(--dim);width:6em}.keys .t{display:none}
-.touch .keys .t{display:table-cell}.touch .keys .k{display:none}
+.keys{border-collapse:collapse;width:min(100%,520px);align-self:start}.keys th,.keys td{font-weight:400;text-align:left;padding:3px 18px 3px 0;color:var(--dim)}.keys th,.keys .k{white-space:nowrap}.keys tbody tr{border-top:1px solid rgba(233,217,190,.16)}
+body:not(.touch) .keys .k,.touch .keys .t{color:var(--bone)}.keys thead th{font-size:1.15em}.screen:has(#how:not([hidden])){background:rgba(7,3,2,.82)}
 #how>button{align-self:flex-start;min-height:44px;font-size:25px;padding:6px 12px;margin-left:-12px}#how>button:hover{background:var(--bone);color:var(--ink)}
 label{display:flex;align-items:center;gap:18px;font-size:25px;width:min(330px,86vw);justify-content:space-between;min-height:44px}
 input[type=range]{accent-color:var(--ember);width:170px;height:32px;touch-action:none}

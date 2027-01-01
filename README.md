@@ -78,6 +78,7 @@ The browser version uses smaller copies of the DQN and PPO networks (36 units pe
 | Map | M | Map button | Always on screen |
 | Torch | F | Torch button | None |
 | Pause | Esc | Pause button | None |
+| Skip a cutscene | Enter | Tap the screen | None |
 | Restart after being caught | R | Try again button | R |
 
 ## Run it yourself
@@ -142,6 +143,7 @@ HorrorRL/
 └── web/                    Browser game
     ├── index.html
     ├── style.css, game.css
+    ├── audio/              Voices, music and forest ambience
     └── js/
         ├── game.js         Game loop, controls and menus
         ├── brain.js        The four brains in JavaScript
@@ -149,7 +151,7 @@ HorrorRL/
         ├── hunter.js       Hearing, chasing and searching
         ├── beast.js        The monster's body and movement
         ├── world.js        Map, sky, trees and ruins
-        ├── audio.js        Every sound effect, made in code
+        ├── audio.js        Sound effects made in code, and the mixer
         ├── kill.js         Death scene
         ├── dawn.js         6 AM ending
         └── ...
@@ -161,6 +163,7 @@ HorrorRL/
 - [Three.js](https://threejs.org), [Ursina](https://www.ursinaengine.org) and [PyTorch](https://pytorch.org)
 - The human body in the browser version comes from [MakeHuman](http://www.makehumancommunity.org) (CC0)
 - The spoken lines are computer-generated with [Kokoro](https://github.com/hexgrad/kokoro)
+- The music and ambience are original to this game, played with the FluidR3 GM instruments by Frank Wen (MIT license)
 - The desktop version uses a model of Siren Head, a character created by Trevor Henderson. The browser version uses an original monster.
 
 ## License

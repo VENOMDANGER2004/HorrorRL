@@ -1,7 +1,9 @@
-// Every sound is synthesised here; there are no audio files.
+// Sound effects are synthesised here. The voices, the song, the forest and the beheading track are recordings in ../audio/.
+// Path of a sound: effects -> out -> duck (steps back while someone speaks) -> master. Speech has its own way out, so nothing can bury it.
 import { speak } from './voice.js';
 import { SAY, SHAPES } from './lines.js';
-let reel, motor, talk, yell, ear = { x: 27, z: 27 }, ctx, out, hall, hiss, bed, near, growl, growlPan, tense, fizz;
+let duck, master, desk, loud, stage, tune, raw = {}, clips = {}, live = [], reel, motor, talk, yell, ear = { x: 27, z: 27 }, ctx, out, hall, hiss, bed, near, growl, growlPan, tense, fizz;
+const QUICK = ['g1', 'g2', 'g3', 'g4', 'g5'], FILM = ['song', 'news', 'v1', 'v2', 'c1', 'r1', 'c2', 'c3', 'c4', 'r2', 'c5', 'c6', 'c7', 'c8', 'r3', 'r4', 'r5', 'forest', 'shriek'];
 const pos = (p, x, y, z) => p.positionX ? (p.positionX.value = x, p.positionY.value = y, p.positionZ.value = z) : p.setPosition(x, y, z);
 const gain = (v, to) => { const g = ctx.createGain(); g.gain.value = v; if (to) g.connect(to); return g; };
 const filter = (type, f, q, to) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; if (to) b.connect(to); return b; };
@@ -24,7 +26,8 @@ export const sound = {
   start() { // must follow a tap or key press
     if (ctx) return ctx.resume();
     ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 8; comp.connect(ctx.destination); out = gain(this.volume, comp);
+    const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 8; comp.connect(ctx.destination); master = gain(this.volume, comp); duck = gain(1, master); out = gain(1, duck);
+    const clear = ctx.createDynamicsCompressor(); clear.threshold.value = -10; clear.ratio.value = 5; clear.connect(ctx.destination); desk = gain(this.volume, clear); const wall = ctx.createDynamicsCompressor(); wall.threshold.value = -5; wall.ratio.value = 16; wall.attack.value = 0.002; wall.knee.value = 3; wall.connect(ctx.destination); loud = gain(this.volume, wall); stage = gain(1, loud); this.load(QUICK); // the beheading has the room to itself
     hiss = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate); const d = hiss.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const room = ctx.createConvolver(), tail = ctx.createBuffer(2, ctx.sampleRate * 2.6, ctx.sampleRate); for (let c = 0; c < 2; c++) { const w = tail.getChannelData(c); for (let i = 0; i < w.length; i++) w[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / w.length, 3.2); }
     room.buffer = tail; hall = gain(0.5, room); room.connect(gain(0.55, out)); // an echo for the voice
@@ -36,7 +39,29 @@ export const sound = {
     growlPan = panner(0, 1, 0); growl = gain(0, growlPan); const throat = crush(5), chop = gain(0.5, filter('lowpass', 620, 3, growl)); throat.connect(chop); osc('sawtooth', 17, gain(0.5, chop.gain)); osc('sawtooth', 43, throat); osc('square', 30.5, gain(0.5, throat)); loop(filter('bandpass', 240, 1.4, gain(1.3, throat)));
     tense = gain(0, out); const strings = filter('lowpass', 900, 2, tense); [110, 116.7, 164.8, 174.9, 233].forEach((f, i) => { const g = gain(0.09, strings); osc('sawtooth', f, g); osc('sine', 5.5 + i * 0.7, gain(0.05, g.gain)); });
   },
-  setVolume(v) { this.volume = v; if (ctx) slide(out.gain, v, 0.05); },
+  setVolume(v) { this.volume = v; if (ctx) { slide(master.gain, v, 0.05); slide(loud.gain, v, 0.05); if (desk.gain.value) slide(desk.gain, v, 0.05); } },
+  fetch(names) { for (const n of names) raw[n] ||= fetch(new URL(`../audio/${n}.mp3`, import.meta.url)).then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status)).catch(() => { delete raw[n]; }); },
+  async load(names) { // download and unpack; anything that fails is simply played the old way
+    this.fetch(names); await Promise.all(names.map(async n => { const data = !clips[n] && await raw[n]; if (data && !clips[n]) try { clips[n] = await new Promise((ok, no) => ctx.decodeAudioData(data.slice(0), ok, no)); } catch { } }));
+  },
+  prepare(limit = 9000) { return Promise.race([this.load(FILM), new Promise(r => setTimeout(r, limit))]); }, // everything the ending needs
+  clip(name, v = 1, { to = out, at = 0, from = 0, fade = 0 } = {}) { // play a recording
+    const b = clips[name]; if (!b) return null; const s = ctx.createBufferSource(), t = ctx.currentTime + at, g = gain(fade ? 0 : v, to); if (fade) { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + fade); } s.buffer = b; s.connect(g); s.start(t, from);
+    const c = { s, g, name, begin: t - from }; live.push(c); s.onended = () => { live = live.filter(x => x !== c); }; return c;
+  },
+  drop(c, t = 0.08) { if (!c) return; c.g.gain.cancelScheduledValues(ctx.currentTime); slide(c.g.gain, 0, t / 3); try { c.s.stop(ctx.currentTime + t * 2); } catch { } },
+  room(secs, depth = 0.34) { // everything else steps back while somebody speaks
+    const t = ctx.currentTime; for (const g of [duck.gain, stage.gain]) { g.cancelScheduledValues(t); g.setTargetAtTime(depth, t, 0.05); g.setTargetAtTime(1, t + secs, 0.3); }
+  },
+  song(at) { // the morning song, kept in step with the picture
+    if (!ctx) return; if (!clips.song) { this.score(at < 1 ? 13 : 30); return; } if (at >= clips.song.duration) return; if (tune && Math.abs(ctx.currentTime - tune.begin - at) < 0.7) return; this.drop(tune, 0.3); tune = this.clip('song', 0.8, { from: at, fade: at ? 0.25 : 0.02 });
+  },
+  forest() { if (!ctx) return; if (!this.clip('forest', 1.25, { fade: 0.1 })) { this.ambience(0.5); this.birds(6, 1); } },
+  shriek() { if (!ctx) return; for (const c of live) if (c.name === 'forest') this.drop(c, 0.03); const t = ctx.currentTime; stage.gain.cancelScheduledValues(t); stage.gain.setValueAtTime(1, t); if (!this.clip('shriek', 1.3, { to: stage })) this.scare(); },
+  black() { // the tape stops, and every sound stops with it
+    if (!ctx) return; const t = ctx.currentTime; for (const g of [duck.gain, desk.gain, stage.gain]) { g.cancelScheduledValues(t); g.setValueAtTime(0, t); } for (const c of live) try { c.s.stop(t); } catch { } live = []; tune = null;
+  },
+  open() { if (!ctx) return; const t = ctx.currentTime; for (const [g, v] of [[duck.gain, 1], [stage.gain, 1], [desk.gain, this.volume]]) { g.cancelScheduledValues(t); g.setTargetAtTime(v, t, 0.02); } },
   ambience(v) { if (ctx) slide(bed.gain, v, 0.8); },
   hush() { if (ctx) for (const g of [near, growl, tense]) slide(g.gain, 0, 0.05); },
   listener(p, yaw) { if (!ctx) return; ear = { x: p.x, z: p.z }; const l = ctx.listener, x = -Math.sin(yaw), z = -Math.cos(yaw); if (l.positionX) { l.positionX.value = p.x; l.positionY.value = p.y; l.positionZ.value = p.z; l.forwardX.value = x; l.forwardY.value = 0; l.forwardZ.value = z; } else { l.setPosition(p.x, p.y, p.z); l.setOrientation(x, 0, z, 0, 1, 0); } },
@@ -89,7 +114,7 @@ export const sound = {
     if (!ctx) return; const bus = reel = gain(1.5, out), warm = filter('lowpass', 950, 0.5, bus); bus.connect(hall); const bars = [[73.4, 146.8, 220, 293.7, 370], [61.7, 123.5, 185, 293.7, 370], [49, 98, 196, 246.9, 293.7], [55, 110, 164.8, 277.2, 329.6]], bell = [587.3, 740, 880, 740, 587.3, 493.9, 554.4, 659.3];
     for (let b = 0; b * 4.8 < span; b++) { for (const f of bars[b % 4]) { tone(warm, { type: 'sawtooth', from: f, v: 0.05, a: 2.2, d: 4.6, at: b * 4.8 }); tone(warm, { type: 'sawtooth', from: f * 1.005, v: 0.05, a: 2.4, d: 4.6, at: b * 4.8 }); } for (let i = 0; i < 2; i++) tone(bus, { from: bell[(b * 2 + i) % 8], v: 0.07, a: 0.01, d: 2.6, at: b * 4.8 + 1.2 + i * 1.8 }); }
   },
-  silence() { if (ctx) for (const g of [reel, motor?.v, talk?.v]) if (g) { g.gain.cancelScheduledValues(ctx.currentTime); slide(g.gain, 0, 0.08); } reel = talk = null; this.motor(0, 0); },
+  silence(keepSong) { if (ctx) for (const c of live) if (!(keepSong && c === tune)) this.drop(c); if (!keepSong) tune = null; if (ctx) for (const g of [reel, motor?.v, talk?.v]) if (g) { g.gain.cancelScheduledValues(ctx.currentTime); slide(g.gain, 0, 0.08); } reel = talk = null; this.motor(0, 0); },
   door() { if (!ctx) return; hit(out, { f: 700, v: 2, d: 0.07 }); tone(out, { from: 118, until: 52, v: 1.5, d: 0.16 }); hit(out, { f: 2400, type: 'bandpass', q: 3, v: 0.35, d: 0.04, at: 0.05 }); },
   latch() { if (!ctx) return; hit(out, { f: 2100, type: 'bandpass', q: 4, v: 2, d: 0.03 }); hit(out, { f: 1300, type: 'bandpass', q: 4, v: 1.8, d: 0.04, at: 0.07 }); tone(out, { type: 'sawtooth', from: 310, until: 420, v: 0.03, a: 0.1, d: 0.35, at: 0.12 }); },
   starter() { if (!ctx) return; for (let i = 0; i < 6; i++) { tone(out, { type: 'sawtooth', from: 74, until: 58, v: 0.38, a: 0.02, d: 0.09, at: i * 0.13 }); hit(out, { f: 900, type: 'bandpass', q: 2, v: 0.4, a: 0.02, d: 0.08, at: i * 0.13 }); } hit(out, { f: 260, v: 1.3, a: 0.03, d: 0.5, at: 0.8 }); },
@@ -102,30 +127,29 @@ export const sound = {
   },
   takes: {},
   say(id, via = 'plain') { // one line of dialogue; via: where you hear it from
-    if (!ctx) return; const [, , lo, hi, code] = SAY[id], s = ctx.createBufferSource(), t = ctx.currentTime, v = gain(1, out); s.buffer = this.voice(id, code, SHAPES, lo, hi); talk = { v };
+    if (!ctx) return; this.room(SAY[id][1] + 0.1, via === 'whisper' ? 0.5 : 0.3); if (this.clip(id, via === 'whisper' ? 1.15 : 1.05, { to: desk })) return;
+    const [, , lo, hi, code] = SAY[id], s = ctx.createBufferSource(), t = ctx.currentTime, v = gain(1, desk); s.buffer = this.voice(id, code, SHAPES, lo, hi); talk = { v };
     if (via === 'radio') { const cone = crush(3); cone.connect(filter('highpass', 480, 0.9, filter('lowpass', 2700, 1.1, gain(0.85, v)))); s.connect(gain(1.4, cone)); for (const at of [0, s.buffer.duration + 0.2]) { hit(v, { f: 2100, type: 'bandpass', q: 1.2, v: 0.8, a: 0.002, d: 0.09, at }); tone(v, { type: 'square', from: at ? 900 : 1250, v: 0.05, d: 0.06, at: at + 0.02 }); } s.start(t + 0.14); }
     else if (via === 'tape') { const mic = crush(1.5); mic.connect(filter('highpass', 190, 0.7, filter('lowpass', 4200, 0.7, gain(1.15, v)))); s.connect(gain(1.5, mic)); s.start(t); }
     else if (via === 'whisper') { s.connect(filter('highpass', 420, 0.7, filter('peaking', 2600, 0.8, gain(2.1, v)))); s.start(t); }
     else { const room = gain(1.25, v); s.connect(filter('highpass', 90, 0.7, room)); room.connect(gain(0.25, hall)); s.start(t); }
   },
   scream(span) { // a man, until something stops him
-    if (!ctx) return; const t = ctx.currentTime, v = gain(0, out), c = crush(3), raw = gain(0.5, c), o = ctx.createOscillator(), o2 = ctx.createOscillator(), rough = ctx.createOscillator(), wob = ctx.createOscillator(); yell = v; v.connect(hall); v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(1.7, t + 0.07);
+    if (!ctx) return; const t = ctx.currentTime, v = gain(0, out), c = crush(3), raw = gain(0.5, c), o = ctx.createOscillator(), o2 = ctx.createOscillator(), rough = ctx.createOscillator(), wob = ctx.createOscillator(); yell = v; v.connect(hall); v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(1.1, t + 0.07);
     for (const [f, q, g] of [[880, 5, 1.1], [1320, 6, 0.9], [2750, 7, 0.55], [3500, 7, 0.3], [420, 2, 0.3]]) c.connect(filter('bandpass', f, q, gain(g, v))); for (const x of [o, o2]) { x.type = 'sawtooth'; x.frequency.setValueAtTime(250, t); x.frequency.exponentialRampToValueAtTime(x === o ? 540 : 546, t + 0.16); x.frequency.linearRampToValueAtTime(600, t + span * 0.6); x.frequency.linearRampToValueAtTime(510, t + span); x.connect(raw); } rough.frequency.value = 71; rough.connect(gain(60, o.frequency)); wob.frequency.value = 7.3; wob.connect(gain(22, o.frequency)); for (const x of [o, o2, rough, wob]) { x.start(t); x.stop(t + span + 0.3); } hit(v, { f: 2400, type: 'bandpass', q: 0.8, v: 0.35, a: 0.05, d: span * 1.4 });
   },
   cut() { if (!ctx || !yell) return; yell.gain.cancelScheduledValues(ctx.currentTime); yell.gain.setValueAtTime(0, ctx.currentTime); yell = null; },
-  dread(span) { // a low string that tightens until something happens
-    if (!ctx) return; const low = filter('lowpass', 420, 2, out); for (const f of [36.7, 38.9, 55, 58.3]) tone(low, { type: 'sawtooth', from: f, until: f * 1.22, v: 0.16, a: span * 0.94, d: 0.25 }); for (const f of [1320, 1398]) tone(out, { from: f, until: f * 1.06, v: 0.016, a: span * 0.9, d: 0.3 }); hit(out, { f: 90, v: 0.5, a: span * 0.9, d: 0.3, slideTo: 210 });
-  },
   lids(v = 1) { if (!ctx) return; hit(out, { f: 900, type: 'bandpass', q: 6, v: v * 1.6, a: 0.02, d: 0.07, slideTo: 2600 }); hit(out, { f: 1900, type: 'bandpass', q: 7, v: v * 1.5, a: 0.01, d: 0.05, at: 0.11, slideTo: 800 }); hit(out, { f: 3400, type: 'bandpass', q: 5, v: v * 0.6, d: 0.03, at: 0.14 }); },
   spurt(v) { if (!ctx) return; hit(out, { f: 1500, type: 'bandpass', q: 1.4, v: v * 1.2, a: 0.03, d: 0.24, slideTo: 480 }); for (let i = 0; i < 6; i++) hit(out, { f: 800 + Math.random() * 2200, type: 'bandpass', q: 7, v: v * 0.8, a: 0.001, d: 0.025, at: 0.18 + Math.random() * 0.4, slideTo: 500 }); },
   rain(span) { // thick drops on leaves, and on him
     if (!ctx) return; const v = gain(1.7, out); reel = v; hit(v, { f: 2300, type: 'bandpass', q: 0.5, v: 0.42, a: 1.5, d: span * 1.6, slideTo: 1500 }); hit(v, { f: 420, v: 0.4, a: 1.5, d: span * 1.6 }); for (let i = 0; i < span * 26; i++) { const at = 0.3 + Math.random() * (span - 0.3), f = 600 + Math.random() * 2300; hit(v, { f, type: 'bandpass', q: 7, v: (0.3 + Math.random() * 0.8) * Math.min(1, at / 1.6), a: 0.001, d: 0.02 + Math.random() * 0.04, at, slideTo: f * 0.5 }); }
   },
   glass(v) { if (!ctx) return; hit(out, { f: 5200, type: 'highpass', v: v * 0.9, a: 0.001, d: 0.12 }); for (let i = 0; i < 14; i++) tone(out, { from: 2600 + Math.random() * 5200, v: v * 0.07, a: 0.001, d: 0.08 + Math.random() * 0.3, at: Math.random() ** 2 * 0.4 }); },
-  news() { // the report, through a small car speaker
-    if (!ctx) return;
-    const v = gain(1, out), low = filter('lowpass', 3300, 0.8, v), cone = crush(1.7), s = ctx.createBufferSource(), air = ctx.createBufferSource(), t = ctx.currentTime; talk = { v }; cone.connect(filter('highpass', 330, 0.8, low)); s.buffer = this.voice('news'); s.connect(gain(1.5, cone)); s.start(t + 0.9);
-    air.buffer = hiss; air.loop = true; const sweep = filter('bandpass', 700, 3, gain(0.3, v)), bedv = gain(1, sweep); air.connect(bedv); sweep.frequency.setValueAtTime(600, t); sweep.frequency.exponentialRampToValueAtTime(2900, t + 0.5); sweep.frequency.exponentialRampToValueAtTime(1700, t + 0.9); bedv.gain.setValueAtTime(1, t); bedv.gain.linearRampToValueAtTime(0.1, t + 1); air.start(t); air.stop(t + 31); hit(v, { f: 1800, type: 'bandpass', q: 3, v: 0.5, d: 0.03 });
+  news(from = 0) { // the report, through the car radio
+    if (!ctx) return; const v = gain(1, out), t = ctx.currentTime, air = ctx.createBufferSource(), sweep = filter('bandpass', 700, 3, gain(0.22, v)), dial = gain(1, sweep), wait = from ? 0.05 : 0.9; talk = { v }; hit(v, { f: 1800, type: 'bandpass', q: 3, v: 0.5, d: 0.03 });
+    air.buffer = hiss; air.loop = true; air.connect(dial); sweep.frequency.setValueAtTime(600, t); sweep.frequency.exponentialRampToValueAtTime(2900, t + 0.5); sweep.frequency.exponentialRampToValueAtTime(1700, t + 0.9); dial.gain.setValueAtTime(from ? 0 : 1, t); dial.gain.linearRampToValueAtTime(0.05, t + 0.9); air.start(t); air.stop(t + 31 - from);
+    setTimeout(() => talk && this.room(29 - from, 0.3), wait * 1000 - 50); if (this.clip('news', 1.05, { to: desk, at: wait, from })) return;
+    const low = filter('lowpass', 3300, 0.8, gain(1, desk)), cone = crush(1.7), s = ctx.createBufferSource(); cone.connect(filter('highpass', 330, 0.8, low)); s.buffer = this.voice('news'); s.connect(gain(1.5, cone)); s.start(t + wait, from);
   },
   slap() { if (!ctx) return; hit(out, { f: 1500, type: 'bandpass', q: 0.7, v: 0.35, a: 0.14, d: 0.05, slideTo: 3000 }); hit(out, { f: 900, v: 1.3, a: 0.003, d: 0.1, at: 0.19 }); tone(out, { from: 120, until: 55, v: 0.9, d: 0.14, at: 0.19 }); hit(out, { f: 3600, type: 'bandpass', q: 1, v: 0.4, a: 0.02, d: 0.16, at: 0.22 }); },
   timber(p, v) { if (!ctx) return; const n = panner(p.x, 3, p.z); for (let i = 0; i < 7; i++) hit(n, { f: 500 + Math.random() * 1700, type: 'bandpass', q: 3, v: v * 1.7, a: 0.001, d: 0.05, at: Math.random() * 0.5 }); tone(n, { from: 66, until: 27, v: v, a: 0.02, d: 0.6, at: 0.45 }); hit(n, { f: 800, v: v, a: 0.05, d: 0.8, at: 0.4 }); },
